@@ -14,6 +14,8 @@ Type-safe router for the React library
 - [API](#api)
   - [createPage](#createpage)
   - [useNavigateToPage](#usenavigatetopage)
+  - [Controlling the navigation direction](#controlling-the-navigation-direction)
+  - [useNavigateBack](#usenavigateback)
   - [createRouter](#createrouter)
   - [useIsActivePage](#useisactivepage)
   - [useLocale](#uselocale)
@@ -339,6 +341,56 @@ export const { useNavigateToPage } = createRouter({
 });
 ```
 
+
+
+### Controlling the navigation direction
+
+`useNavigateToPage` accepts an optional second argument — the navigation direction (`"forward"` or `"backward"`) — to control which transition plays, without a separate hook:
+
+```tsx
+import { useNavigateToPage } from "../router";
+import { home } from "../router/pages/home";
+
+export default function About() {
+  const navigateBackToHomePage = useNavigateToPage(home, "backward");
+
+  return <button onClick={navigateBackToHomePage}>Back to home</button>;
+}
+```
+
+The navigation itself still moves forward in the browser history (it pushes a new history entry, exactly like a plain `useNavigateToPage` call); only the transition is played backward — with a directional `transition` option the `backward` transition is selected, and with a single transition function it receives `"backward"` as its direction. This is useful when the destination logically sits "before" the current page in your app, for example a home or list page reached from a detail page.
+
+The direction can also be set per call, through the `direction` navigation option, which takes precedence over the hook-level second argument:
+
+```tsx
+const navigateToHomePage = useNavigateToPage(home);
+navigateToHomePage({ direction: "backward" });
+```
+
+Note this is different from `useNavigateBack`, which goes back in the browser history itself (`history.back()`).
+
+### useNavigateBack
+
+Allow you to navigate back to the previous page in the browser history, for instance from a back button. This is equivalent to pressing the browser back button: the router treats it as a backward navigation (so the `backward` transition applies, if one is configured).
+
+Note: This hook is returned from `createRouter`, not imported directly from the library.
+
+```tsx
+import { IconButton } from "@mui/material";
+import ArrowBack from "@mui/icons-material/ArrowBack";
+import { useNavigateBack } from "../router";
+
+export default function Layout({ children }) {
+  const navigateBack = useNavigateBack();
+
+  return (
+    <IconButton onClick={navigateBack} aria-label="Back">
+      <ArrowBack />
+    </IconButton>
+  );
+}
+```
+
 ### createRouter
 
 Creates a router that you can then use to display the view, which is the page matching the current browser's location.
@@ -395,6 +447,28 @@ root.render(
 You can also activate the View Transition Web API if you want before each page renders. This is nice because by default, the browser already has some styling that allows for a smooth and simple transition between pages.
 
 All you have to do is to provide a `transition` function in the arguments of the `createRouter` function. This function receives the navigation direction (`"forward"` or `"backward"`) and a `next` callback to render the next page.
+
+You can also provide different transitions for forward and backward navigation, by passing an object with both a `forward` and a `backward` transition instead of a single function. The direction is inferred by the router: navigations initiated in the app are forward, while browser back/forward traversals (`popstate`) are matched against the navigation history the router keeps, so using the browser back button picks the `backward` transition and the forward button picks the `forward` one. Both directions are mandatory in this form.
+
+```tsx
+import {
+  createRouter,
+  slideLeftTransition,
+  slideRightTransition,
+} from "@aminnairi/react-router";
+
+const { RouterProvider, RouterView } = createRouter({
+  transition: {
+    forward: slideLeftTransition,
+    backward: slideRightTransition,
+  },
+  fallback: () => <h1>Not found</h1>,
+  issue: () => <h1>An error occurred</h1>,
+  pages: [home],
+});
+```
+
+Each directional transition still receives the navigation direction and the `next` callback, exactly like a single transition function.
 
 This library also exports several transitions that you can use out-of-the-box: `slideHorizontalTransition`, `slideVerticalTransition`, `crossFadeTransition`, and `scaleFadeTransition`.
 
@@ -1035,7 +1109,7 @@ This means that you can use this library with other popular solutions for handli
 
 ### Transition
 
-Support for the View Transition API is built-in and allows for painless and smooth view transition out-of-the-box. You can create your own transition animation, and the library also exports several transitions ready to be used: `slideHorizontalTransition`, `slideVerticalTransition`, `crossFadeTransition`, and `scaleFadeTransition`.
+Support for the View Transition API is built-in and allows for painless and smooth view transition out-of-the-box. You can create your own transition animation, and the library also exports several transitions ready to be used: `slideHorizontalTransition`, `slideLeftTransition`, `slideRightTransition`, `slideVerticalTransition`, `crossFadeTransition`, and `scaleFadeTransition`.
 
 ### Error handling
 
@@ -1076,6 +1150,7 @@ None.
 - The function returned by `useNavigateToPage` now accepts optional navigation options (`{ query, fragment, replace }`) as its last argument, to set the query string (from a record — arrays produce repeated keys, `null`/`undefined` values are skipped — or from a `URLSearchParams`) and the fragment of the target URL, or to replace the current history entry instead of pushing a new one (`replace: true`, useful for per-keystroke updates such as filter inputs). Navigating replaces the whole query string and fragment, so clone the current `query` prop to tweak a single parameter while keeping the others.
 - Navigating with only a different query string and/or fragment no longer replays the page transition, and the query and fragment are preserved when the locale changes through `useLocale` and when the router normalizes the URL on load.
 - Exported the `NavigationOptions` type as well as the `parseQuery` and `parseFragment` helper functions.
+- The `transition` option of `createRouter` now also accepts an object with separate `forward` and `backward` transitions, selected automatically based on the navigation direction — including browser back/forward button traversals, which the router distinguishes by tracking its navigation history. Exported the `DirectionalTransition` and `TransitionOption` types, the `resolveTransition` and `getNavigationDirection` helpers, and the `slideLeftTransition` and `slideRightTransition` transitions (always sliding left and right respectively, meant to be used as the `forward` and `backward` transitions), a `useNavigateBack` hook to navigate back in the browser history, and an optional direction argument on `useNavigateToPage` (second argument of the hook, or the `direction` navigation option) to play the backward transition while still navigating forward in the history.
 
 #### Bug & security fixes
 
