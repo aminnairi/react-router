@@ -31,6 +31,7 @@ Type-safe router for the React library
 - [Contributing](./CONTRIBUTING.md)
 - [Changelogs](#changelogs)
   - [Versions](#versions)
+  - [4.1.0](#410)
   - [4.0.1](#401)
   - [4.0.0](#400)
   - [3.0.0](#300)
@@ -1048,6 +1049,7 @@ See [`LICENSE`](./LICENSE).
 
 ### Versions
 
+- [`4.1.0`](#410)
 - [`4.0.1`](#401)
 - [`4.0.0`](#400)
 - [`3.0.2`](#302)
@@ -1061,6 +1063,24 @@ See [`LICENSE`](./LICENSE).
 - [`1.0.0`](#100)
 - [`0.1.1`](#011)
 - [`0.1.0`](#010)
+
+### 4.1.0
+
+#### Major changes
+
+None.
+
+#### Minor changes
+
+- Page elements now receive the current query string and fragment as props, next to the path `parameters`: `function UsersPage({ parameters, query, fragment })`. `query` is a `URLSearchParams` instance and `fragment` is the URL fragment without its leading `#` (`""` when absent). These props are the only way to read the query and fragment, and the page element re-renders whenever they change — including on plain `hashchange`s that don't change the page.
+- The function returned by `useNavigateToPage` now accepts optional navigation options (`{ query, fragment, replace }`) as its last argument, to set the query string (from a record — arrays produce repeated keys, `null`/`undefined` values are skipped — or from a `URLSearchParams`) and the fragment of the target URL, or to replace the current history entry instead of pushing a new one (`replace: true`, useful for per-keystroke updates such as filter inputs). Navigating replaces the whole query string and fragment, so clone the current `query` prop to tweak a single parameter while keeping the others.
+- Navigating with only a different query string and/or fragment no longer replays the page transition, and the query and fragment are preserved when the locale changes through `useLocale` and when the router normalizes the URL on load.
+- Exported the `NavigationOptions` type as well as the `parseQuery` and `parseFragment` helper functions.
+
+#### Bug & security fixes
+
+- None.
+- Added tests for the new `parseQuery` and `parseFragment` helpers, and an example users page demonstrating URL-driven filters.
 
 ### 4.0.0
 
