@@ -22,7 +22,29 @@ export interface RouterContextInterface<Locale> {
   locale: Locale | null
   prefix: string | null
   path: string
+  query: URLSearchParams
+  fragment: string
   setLocale: Dispatch<SetStateAction<Locale | null>>
+}
+
+export interface NavigationOptions {
+  query?: URLSearchParams | Record<string, string | string[] | null | undefined>
+  fragment?: string
+  replace?: boolean
+}
+
+export function parseQuery(search: string): URLSearchParams {
+  return new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+}
+
+export function parseFragment(hash: string): string {
+  const fragment = hash.startsWith("#") ? hash.slice(1) : hash;
+
+  try {
+    return decodeURIComponent(fragment);
+  } catch {
+    return fragment;
+  }
 }
 
 export type NavigationDirection = "forward" | "backward";
@@ -119,6 +141,8 @@ export type Params<Path extends string> = {
 
 export interface PageParams<Path extends string> {
   parameters: Params<Path>
+  query: URLSearchParams
+  fragment: string
 }
 
 export interface Page<Path extends string> {
@@ -346,6 +370,8 @@ export function createRouter<Locale extends string = never, Path extends string 
     locale: null,
     prefix: null,
     path: "/",
+    query: new URLSearchParams(),
+    fragment: "",
     setLocale: () => { },
   });
 
@@ -369,7 +395,9 @@ export function createRouter<Locale extends string = never, Path extends string 
           return;
         }
 
-        window.history.pushState(null, "", `/${normalize(`${context.prefix ?? ""}/${locale}/${context.path}`)}`);
+        const search = context.query.toString();
+        const fragment = context.fragment;
+        window.history.pushState(null, "", `/${normalize(`${context.prefix ?? ""}/${locale}/${context.path}`)}${search ? `?${search}` : ""}${fragment ? `#${fragment}` : ""}`);
         window.dispatchEvent(new Event("pushstate"));
       }
     }
@@ -403,18 +431,49 @@ export function createRouter<Locale extends string = never, Path extends string 
     const { locale } = useLocale();
     const { prefix } = usePrefix();
 
-    return useCallback((...[params]: ExtractParams<P> extends never ? [] : [Params<P>]) => {
-      const path = Object.entries(params ?? {}).reduce<string>((oldParams, [name, value]) => {
+    type NavigateArguments = ExtractParams<P> extends never ? [NavigationOptions?] : [Params<P>, NavigationOptions?];
+
+    return useCallback(((...args: unknown[]) => {
+      const [firstArgument, secondArgument] = args;
+      const params = page.path.includes(":") ? firstArgument : undefined;
+      const options = (page.path.includes(":") ? secondArgument : firstArgument) as NavigationOptions | undefined;
+
+      const path = Object.entries((params ?? {}) as Record<string, string>).reduce<string>((oldParams, [name, value]) => {
         return oldParams.replace(new RegExp(`:${name}`, "g"), String(value));
       }, page.path);
 
       const pathname = `/${normalize(`${prefix ?? ""}/${locale ?? ""}/${path}`)}`
+      const url = new URL(pathname, window.location.origin);
 
-      console.log({ pathname });
+      if (options?.query instanceof URLSearchParams) {
+        url.search = options.query.toString();
+      } else if (options?.query) {
+        for (const [name, value] of Object.entries(options.query)) {
+          if (value === null || value === undefined) {
+            continue;
+          }
 
-      window.history.pushState(null, "", pathname);
+          if (Array.isArray(value)) {
+            value.forEach(item => url.searchParams.append(name, item));
+          } else {
+            url.searchParams.set(name, value);
+          }
+        }
+      }
+
+      if (options?.fragment !== undefined) {
+        url.hash = options.fragment.replace(/^#/, "");
+      }
+
+      console.log({ pathname: `${url.pathname}${url.search}${url.hash}` });
+
+      if (options?.replace) {
+        window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+      } else {
+        window.history.pushState(null, "", `${url.pathname}${url.search}${url.hash}`);
+      }
       window.dispatchEvent(new Event("pushstate"));
-    }, [page, locale, prefix]);
+    }) as ((...args: NavigateArguments) => void) & (() => void), [page, locale, prefix]);
   }
 
   function RouterProvider({ children }: RouterProviderProps) {
@@ -422,6 +481,8 @@ export function createRouter<Locale extends string = never, Path extends string 
     const [locale, setLocale] = useState(uri.locale);
     const [path, setPath] = useState(uri.path);
     const [prefix, setPrefix] = useState(uri.prefix);
+    const [search, setSearch] = useState(() => window.location.search);
+    const [fragment, setFragment] = useState(() => parseFragment(window.location.hash));
 
     function setHash(newHash: string) {
       window.location.hash = newHash;
@@ -432,10 +493,12 @@ export function createRouter<Locale extends string = never, Path extends string 
         locale,
         path,
         prefix: prefix ?? null,
+        query: parseQuery(search),
+        fragment,
         setLocale,
         setHash,
       };
-    }, [locale, prefix, path]);
+    }, [locale, prefix, path, search, fragment]);
 
     const onNavigation = useEffectEvent((direction: NavigationDirection) => {
       const pathname = normalize(window.location.pathname);
@@ -447,10 +510,20 @@ export function createRouter<Locale extends string = never, Path extends string 
 
       const currentTransition: Transition = transition ?? defaultTransition;
 
+      if (normalize(uri.path) === normalize(path)) {
+        setLocale(uri.locale);
+        setPrefix(uri.prefix);
+        setSearch(window.location.search);
+        setFragment(parseFragment(window.location.hash));
+        return;
+      }
+
       currentTransition(direction, () => {
         setLocale(uri.locale);
         setPath(uri.path);
         setPrefix(uri.prefix);
+        setSearch(window.location.search);
+        setFragment(parseFragment(window.location.hash));
       });
     });
 
@@ -460,7 +533,7 @@ export function createRouter<Locale extends string = never, Path extends string 
       const newPathname = `/${normalize(`${uri.prefix ?? expectedPrefix ?? ""}/${uri.locale ?? locales?.at(0) ?? ""}/${uri.path}`)}`;
 
       if (newPathname !== pathname) {
-        window.history.pushState(null, "", newPathname);
+        window.history.pushState(null, "", `${newPathname}${window.location.search}${window.location.hash}`);
         window.dispatchEvent(new Event("pushstate"));
       }
     });
@@ -474,6 +547,10 @@ export function createRouter<Locale extends string = never, Path extends string 
 
       window.addEventListener("popstate", () => {
         onNavigation("backward");
+      }, abortController);
+
+      window.addEventListener("hashchange", () => {
+        setFragment(parseFragment(window.location.hash));
       }, abortController);
 
       onMount();
@@ -492,6 +569,7 @@ export function createRouter<Locale extends string = never, Path extends string 
 
   function RouterView() {
     const { path } = usePath();
+    const { query, fragment } = useContext(RouterContext);
 
     const foundPage = useMemo(() => {
       return pages.find(page => {
@@ -502,7 +580,7 @@ export function createRouter<Locale extends string = never, Path extends string 
     if (foundPage) {
       return (
         <ErrorBoundary issue={Issue}>
-          <foundPage.element parameters={matchParameters(foundPage.path, path) as Params<Path>} />
+          <foundPage.element parameters={matchParameters(foundPage.path, path) as Params<Path>} query={query} fragment={fragment} />
         </ErrorBoundary>
       );
     }
