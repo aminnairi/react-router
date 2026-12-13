@@ -1,6 +1,7 @@
-import { AppBar, Box, Button, Toolbar, Typography } from "@mui/material";
+import { AppBar, Box, Button, IconButton, Toolbar, Typography } from "@mui/material";
+import ArrowBack from "@mui/icons-material/ArrowBack";
 import { Fragment, ReactNode } from "react";
-import { useIsActivePage, useNavigateToPage } from "../router";
+import { useIsActivePage, useNavigateBack, useNavigateToPage } from "../router";
 import { about } from "../router/pages/about";
 import { home } from "../router/pages/home";
 import { user } from "../router/pages/user";
@@ -20,11 +21,17 @@ export default function Layout({ children }: LayoutProps) {
   const navigateToAboutPage = useNavigateToPage(about);
   const navigateToUserPage = useNavigateToPage(user);
   const navigateToUsersPage = useNavigateToPage(users);
+  const navigateBack = useNavigateBack();
 
   return (
     <Fragment>
       <AppBar>
         <Toolbar>
+          {!isHomePageActive && (
+            <IconButton onClick={navigateBack} color="inherit" aria-label="Back" sx={{ marginRight: 1 }}>
+              <ArrowBack />
+            </IconButton>
+          )}
           <Typography variant="h6" flex="1">
             React Router
           </Typography>
