@@ -4,6 +4,7 @@ import { useIsActivePage, useNavigateToPage } from "../router";
 import { about } from "../router/pages/about";
 import { home } from "../router/pages/home";
 import { user } from "../router/pages/user";
+import { users } from "../router/pages/users";
 
 export interface LayoutProps {
   children: ReactNode
@@ -13,10 +14,12 @@ export default function Layout({ children }: LayoutProps) {
   const isHomePageActive = useIsActivePage(home);
   const isAboutPageActive = useIsActivePage(about);
   const isUserPageActive = useIsActivePage(user);
+  const isUsersPageActive = useIsActivePage(users);
 
   const navigateToHomePage = useNavigateToPage(home);
   const navigateToAboutPage = useNavigateToPage(about);
   const navigateToUserPage = useNavigateToPage(user);
+  const navigateToUsersPage = useNavigateToPage(users);
 
   return (
     <Fragment>
@@ -27,6 +30,9 @@ export default function Layout({ children }: LayoutProps) {
           </Typography>
           <Button onClick={() => navigateToUserPage({ userIdentifier: "123" })} variant={isUserPageActive ? "outlined" : undefined} color="inherit">
             User#123
+          </Button>
+          <Button onClick={navigateToUsersPage} variant={isUsersPageActive ? "outlined" : undefined} color="inherit">
+            Users
           </Button>
           <Button onClick={navigateToAboutPage} variant={isAboutPageActive ? "outlined" : undefined} color="inherit">
             About

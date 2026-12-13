@@ -2,6 +2,7 @@ import { createRouter, slideHorizontalTransition } from "@aminnairi/react-router
 import { home } from "./pages/home";
 import { user } from "./pages/user";
 import { about } from "./pages/about";
+import { users } from "./pages/users";
 import { Fallback } from "./fallback";
 import { Issue } from "./issue";
 
@@ -14,6 +15,7 @@ export const { RouterProvider, useLocale, RouterView, useNavigateToPage, useIsAc
   pages: [
     home,
     user,
-    about
+    about,
+    users
   ]
 });
