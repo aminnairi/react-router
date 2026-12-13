@@ -19,6 +19,8 @@ Type-safe router for the React library
   - [useLocale](#uselocale)
   - [usePrefix](#useprefix)
   - [usePath](#usepath)
+  - [The query page parameter](#the-query-page-parameter)
+  - [The fragment page parameter](#the-fragment-page-parameter)
 - [Features](#features)
   - [TypeScript](#typescript)
   - [No codegen](#no-codegen)
@@ -866,6 +868,151 @@ const { RouterProvider, RouterView, usePath } = createRouter({
   pages: [home],
 });
 ```
+
+### The query page parameter
+
+The query string (the `?page=2&q=...` part) of the current URL is passed directly to every page element, next to the path `parameters`, as a `URLSearchParams` instance named `query`. This is the only way to read it — there is no hook for it — so a page receives new values simply by re-rendering when the URL changes (navigation, back/forward, or a manual `history` update followed by a `pushstate` event).
+
+Query parameters never take part in page matching, and navigating to the same page with only a different query string (or fragment) does not replay the page transition.
+
+```tsx
+import { createPage } from "@aminnairi/react-router";
+
+export const users = createPage({
+  path: "/users",
+  element: function UsersPage({ parameters, query, fragment }) {
+    return (
+      <Fragment>
+        <p>Current page: {query.get("page") ?? "none"}</p>
+        <p>Tags: {query.getAll("tag").join(", ")}</p>
+        <p>Fragment: {fragment || "none"}</p>
+      </Fragment>
+    );
+  },
+});
+```
+
+`query` is a standard `URLSearchParams`, so you can use `get`, `getAll`, `has`, `keys`, `entries`, and so on. Note that you should treat it as read-only: mutating it does not update the URL. To change the query parameters, navigate instead (see below).
+
+#### Updating the query with useNavigateToPage
+
+The function returned by `useNavigateToPage` accepts an optional navigation options argument, as its second argument for pages with dynamic parameters, or as its first (and only) argument for pages without parameters:
+
+```tsx
+import { useNavigateToPage } from "../router";
+import { users } from "../router/pages/users";
+import { user } from "../router/pages/user";
+
+const navigateToUsersPage = useNavigateToPage(users);
+const navigateToUserPage = useNavigateToPage(user);
+
+// From a plain record — arrays produce repeated keys (?tag=a&tag=b),
+// null/undefined values are skipped:
+navigateToUsersPage({ query: { page: "2", tag: ["a", "b"] } });
+
+// Or from a URLSearchParams instance:
+navigateToUsersPage({ query: new URLSearchParams("page=2&q=hello") });
+
+// Pages with dynamic parameters take them first, then the options:
+navigateToUserPage({ user: "123" }, { query: { tab: "posts" } });
+```
+
+Navigating replaces the whole query string: any parameter you don't provide is removed. To update a single parameter while keeping the others, clone the current `query` prop, tweak it, and pass it back:
+
+```tsx
+export const users = createPage({
+  path: "/users",
+  element: function UsersPage({ query }) {
+    const navigateToUsersPage = useNavigateToPage(users);
+
+    const nextQuery = new URLSearchParams(query);
+    nextQuery.set("email", "hildegard"); // set or overwrite
+    nextQuery.delete("page");            // remove a parameter
+
+    return <button onClick={() => navigateToUsersPage({ query: nextQuery })}>Apply</button>;
+  },
+});
+```
+
+Passing no `query` option at all also clears the query string. Because the current page doesn't change, no transition is replayed and the page element simply re-renders with the new `query` prop.
+
+#### Replacing instead of pushing a new history entry
+
+By default, navigating pushes a new entry onto the browser history, which is what you want for pagination-like changes. When the query string changes very frequently — for example on every keystroke of a filter input — use the `replace` option instead, which updates the current history entry in place:
+
+```tsx
+import { TextField } from "@mui/material";
+
+export const users = createPage({
+  path: "/users",
+  element: function UsersPage({ query }) {
+    const navigateToUsersPage = useNavigateToPage(users);
+
+    const handleEmailChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+      const nextQuery = new URLSearchParams(query);
+
+      if (event.target.value) {
+        nextQuery.set("email", event.target.value);
+      } else {
+        nextQuery.delete("email");
+      }
+
+      // replace: true — typing doesn't create a history entry per keystroke
+      navigateToUsersPage({ query: nextQuery, replace: true });
+    };
+
+    return (
+      <TextField
+        variant="standard"
+        label="email"
+        value={query.get("email") ?? ""}
+        onChange={handleEmailChange}
+      />
+    );
+  },
+});
+```
+
+### The fragment page parameter
+
+The fragment (the `#section` part, without the leading `#`) of the current URL is likewise passed directly to every page element as a string prop named `fragment` (`""` when the URL has no fragment), next to `parameters` and `query`. There is no hook for it. The page element re-renders whenever the fragment changes, including plain `hashchange`s that don't change the page — for example clicking an `<a href="#section">` anchor or assigning `window.location.hash`.
+
+```tsx
+import { createPage } from "@aminnairi/react-router";
+
+export const users = createPage({
+  path: "/users",
+  element: function UsersPage({ parameters, query, fragment }) {
+    return <p>Current fragment: {fragment || "none"}</p>;
+  },
+});
+```
+
+#### Updating the fragment with useNavigateToPage
+
+Set the fragment through the same navigation options argument as the query:
+
+```tsx
+import { useNavigateToPage } from "../router";
+import { users } from "../router/pages/users";
+import { user } from "../router/pages/user";
+
+const navigateToUsersPage = useNavigateToPage(users);
+const navigateToUserPage = useNavigateToPage(user);
+
+// Go to /users?page=2#top (leading "#" is optional in the value):
+navigateToUsersPage({ query: { page: "2" }, fragment: "top" });
+
+// Pages with dynamic parameters:
+navigateToUserPage({ user: "123" }, { fragment: "comments" });
+
+// Clear the fragment by passing an empty string:
+navigateToUsersPage({ fragment: "" });
+```
+
+As with the query, omitting the `fragment` option removes any fragment from the target URL, changing only the fragment does not replay the page transition, and `replace: true` can be combined with it. You can also change the fragment without the router at all — `window.location.hash = "top"` or a plain anchor link — and the page element will re-render with the new `fragment` prop on the resulting `hashchange` event.
+
+The query and the fragment are preserved when the locale changes through `useLocale`, and when the router normalizes the URL on load (adding the prefix/locale).
 
 ## Features
 
