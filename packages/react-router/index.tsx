@@ -1,4 +1,4 @@
-import { Component, createContext, type Dispatch, type FunctionComponent, type ReactNode, type SetStateAction, useCallback, useContext, useEffect, useEffectEvent, useMemo, useState } from "react";
+import { Component, createContext, type Dispatch, type FunctionComponent, type ReactNode, type SetStateAction, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 export interface IssueProps {
   error: Error | null,
@@ -8,7 +8,7 @@ export interface IssueProps {
 export interface Router<Path extends string, Locale> {
   prefix?: string
   locales?: Locale[]
-  transition?: Transition
+  transition?: TransitionOption
   fallback: FunctionComponent
   issue: FunctionComponent<IssueProps>
   pages: Array<Page<Path>>
@@ -31,6 +31,7 @@ export interface NavigationOptions {
   query?: URLSearchParams | Record<string, string | string[] | null | undefined>
   fragment?: string
   replace?: boolean
+  direction?: NavigationDirection
 }
 
 export function parseQuery(search: string): URLSearchParams {
@@ -201,6 +202,53 @@ export function createPage<Path extends string>(page: Page<Path>): Page<Path> {
 
 export type Transition = (direction: "forward" | "backward", next: () => void) => void;
 
+export interface DirectionalTransition {
+  forward: Transition
+  backward: Transition
+}
+
+export type TransitionOption = Transition | DirectionalTransition;
+
+const defaultTransition: Transition = (_, next) => {
+  next();
+};
+
+export function resolveTransition(transition: TransitionOption | undefined, direction: NavigationDirection): Transition {
+  if (typeof transition === "function") {
+    return transition;
+  }
+
+  return transition?.[direction] ?? (direction === "forward" ? transition?.backward : transition?.forward) ?? defaultTransition;
+}
+
+export function getNavigationDirection(stack: readonly string[], index: number, targetPath: string, source: "push" | "popstate"): { direction: NavigationDirection, stack: string[], index: number } {
+  const normalizedTarget = normalize(targetPath);
+
+  if (source === "push") {
+    if (stack.at(index) === normalizedTarget) {
+      return { direction: "forward", stack: [...stack], index };
+    }
+
+    return { direction: "forward", stack: [...stack.slice(0, index + 1), normalizedTarget], index: index + 1 };
+  }
+
+  if (index > 0 && stack.at(index - 1) === normalizedTarget) {
+    return { direction: "backward", stack: [...stack], index: index - 1 };
+  }
+
+  if (stack.at(index + 1) === normalizedTarget) {
+    return { direction: "forward", stack: [...stack], index: index + 1 };
+  }
+
+  if (stack.at(index) === normalizedTarget) {
+    return { direction: "backward", stack: [...stack], index };
+  }
+
+  const nextStack = [...stack];
+  nextStack[index] = normalizedTarget;
+  return { direction: "backward", stack: nextStack, index };
+}
+
 export const scaleFadeTransition: Transition = async (direction: NavigationDirection, next) => {
   try {
     const transition = document.startViewTransition(() => {
@@ -289,7 +337,7 @@ export const crossFadeTransition: Transition = async (direction: NavigationDirec
   }
 }
 
-export const slideHorizontalTransition: Transition = async (direction: NavigationDirection, next) => {
+async function slideHorizontal(direction: NavigationDirection, next: () => void) {
   try {
     const transition = document.startViewTransition(() => {
       next();
@@ -326,6 +374,12 @@ export const slideHorizontalTransition: Transition = async (direction: Navigatio
     console.error(error);
   }
 }
+
+export const slideHorizontalTransition: Transition = (direction, next) => slideHorizontal(direction, next);
+
+export const slideLeftTransition: Transition = (_direction, next) => slideHorizontal("forward", next);
+
+export const slideRightTransition: Transition = (_direction, next) => slideHorizontal("backward", next);
 
 export const slideVerticalTransition: Transition = async (direction: NavigationDirection, next) => {
   try {
@@ -427,14 +481,14 @@ export function createRouter<Locale extends string = never, Path extends string 
     };
   }
 
-  function useNavigateToPage<P extends Path>(page: Page<P>) {
+  function useNavigateToPageInternal<P extends Path>(page: Page<P>, forcedDirection?: NavigationDirection) {
     const { locale } = useLocale();
     const { prefix } = usePrefix();
 
     type NavigateArguments = ExtractParams<P> extends never ? [NavigationOptions?] : [Params<P>, NavigationOptions?];
 
-    return useCallback(((...args: unknown[]) => {
-      const [firstArgument, secondArgument] = args;
+    return useCallback((...args: NavigateArguments) => {
+      const [firstArgument, secondArgument] = args as unknown[];
       const params = page.path.includes(":") ? firstArgument : undefined;
       const options = (page.path.includes(":") ? secondArgument : firstArgument) as NavigationOptions | undefined;
 
@@ -472,8 +526,19 @@ export function createRouter<Locale extends string = never, Path extends string 
       } else {
         window.history.pushState(null, "", `${url.pathname}${url.search}${url.hash}`);
       }
-      window.dispatchEvent(new Event("pushstate"));
-    }) as ((...args: NavigateArguments) => void) & (() => void), [page, locale, prefix]);
+      const direction = options?.direction ?? forcedDirection;
+      window.dispatchEvent(direction ? new CustomEvent("pushstate", { detail: { direction } }) : new Event("pushstate"));
+    }, [page, locale, prefix, forcedDirection]) as ((...args: NavigateArguments) => void) & (() => void);
+  }
+
+  function useNavigateToPage<P extends Path>(page: Page<P>, direction?: NavigationDirection) {
+    return useNavigateToPageInternal(page, direction);
+  }
+
+  function useNavigateBack() {
+    return useCallback(() => {
+      window.history.back();
+    }, []);
   }
 
   function RouterProvider({ children }: RouterProviderProps) {
@@ -483,6 +548,8 @@ export function createRouter<Locale extends string = never, Path extends string 
     const [prefix, setPrefix] = useState(uri.prefix);
     const [search, setSearch] = useState(() => window.location.search);
     const [fragment, setFragment] = useState(() => parseFragment(window.location.hash));
+    const navigationStack = useRef<string[]>([normalize(uri.path)]);
+    const navigationIndex = useRef(0);
 
     function setHash(newHash: string) {
       window.location.hash = newHash;
@@ -500,15 +567,15 @@ export function createRouter<Locale extends string = never, Path extends string 
       };
     }, [locale, prefix, path, search, fragment]);
 
-    const onNavigation = useEffectEvent((direction: NavigationDirection) => {
+    const onNavigation = useEffectEvent((source: "push" | "popstate", forcedDirection?: NavigationDirection) => {
       const pathname = normalize(window.location.pathname);
       const uri = Uri.from(pathname, expectedPrefix, locales);
+      const { direction: detectedDirection, stack, index } = getNavigationDirection(navigationStack.current, navigationIndex.current, uri.path, source);
+      const direction = forcedDirection ?? detectedDirection;
+      navigationStack.current = stack;
+      navigationIndex.current = index;
 
-      const defaultTransition: Transition = (_, next) => {
-        next();
-      }
-
-      const currentTransition: Transition = transition ?? defaultTransition;
+      const currentTransition: Transition = resolveTransition(transition, direction);
 
       if (normalize(uri.path) === normalize(path)) {
         setLocale(uri.locale);
@@ -541,12 +608,13 @@ export function createRouter<Locale extends string = never, Path extends string 
     useEffect(() => {
       const abortController = new AbortController();
 
-      window.addEventListener("pushstate", () => {
-        onNavigation("forward");
+      window.addEventListener("pushstate", (event) => {
+        const direction = event instanceof CustomEvent ? (event.detail as { direction?: NavigationDirection } | undefined)?.direction : undefined;
+        onNavigation("push", direction === "forward" || direction === "backward" ? direction : undefined);
       }, abortController);
 
       window.addEventListener("popstate", () => {
-        onNavigation("backward");
+        onNavigation("popstate");
       }, abortController);
 
       window.addEventListener("hashchange", () => {
@@ -558,7 +626,7 @@ export function createRouter<Locale extends string = never, Path extends string 
       return () => {
         abortController.abort();
       };
-    }, [onMount, onNavigation]);
+    }, []);
 
     return (
       <RouterContext.Provider value={value}>
@@ -599,6 +667,7 @@ export function createRouter<Locale extends string = never, Path extends string 
     usePrefix,
     usePath,
     useNavigateToPage,
+    useNavigateBack,
     useIsActivePage,
   };
 }
